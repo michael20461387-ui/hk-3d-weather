@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港 3D 立體分區實時天氣沙盤 — 純原生天文台數據地圖</title>
+  <meta name="description" content="100% 純原生 HTML5 Canvas 3D 香港真實輪廓立體分區天氣地圖，接駁香港天文台實時各區氣溫、濕度、雨量、天氣警告與九天預報。" />
+  <link rel="stylesheet" href="./index.css" />
+</head>
+<body>
+  <div id="map-stage">
+    <canvas id="sandbox-canvas" aria-label="香港真實輪廓 3D 立體分區沙盤地圖"></canvas>
+    <canvas id="weather-canvas" aria-hidden="true"></canvas>
+  </div>
+
+  <!-- Top Bar -->
+  <header class="top-bar">
+    <div class="glass-pill brand-cluster">
+      <h1 class="brand-title">香港 3D 立體天氣沙盤</h1>
+      <span id="hko-update-badge" class="hko-badge">讀取天文台實時數據...</span>
+      <form id="station-search-form" class="search-box" role="search">
+        <input id="station-search-input" type="search" placeholder="搜尋地區／屋苑（如：日出康城、太古城）" aria-label="搜尋香港地區或屋苑" />
+        <button type="submit">搜尋</button>
+      </form>
+    </div>
+
+    <div class="glass-pill controls-cluster">
+      <button id="btn-locate" type="button" class="ctrl-btn is-primary" title="自動定位並鎖定最近的香港分區及天文台氣象站">
+        <svg class="btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          <circle cx="12" cy="12" r="4" />
+        </svg>
+        <span class="btn-spinner" aria-hidden="true"></span>
+        <span id="btn-locate-label">目前位置</span>
+      </button>
+
+      <button id="btn-tilt" type="button" class="ctrl-btn" title="切換 3D 立體低角視角 / 高空俯視">
+        🧊 3D 視角
+      </button>
+
+      <button id="btn-theme" type="button" class="ctrl-btn" title="切換日間淺色模式 / 夜景深色科技感模式">
+        ☀️ 日間淺色
+      </button>
+
+      <select id="select-effect" class="ctrl-select" aria-label="天氣動態效果">
+        <option value="auto">實時天氣效果</option>
+        <option value="clear">☀️ 柔和陽光</option>
+        <option value="cloudy">☁️ 輕柔飄雲</option>
+        <option value="rain">🌧️ 微雨綿綿</option>
+        <option value="storm">⛈️ 雷暴閃電</option>
+        <option value="none">關閉粒子</option>
+      </select>
+
+      <button id="btn-overview" type="button" class="ctrl-btn" title="重設全港 3D 沙盤全景視角">
+        全港全景
+      </button>
+
+      <button id="btn-toggle-panel" type="button" class="ctrl-btn" title="收合或展開右側天氣資訊面板">
+        收合面板
+      </button>
+    </div>
+  </header>
+
+  <!-- Bottom-Left Zoom Controls, Quick Estate Jump & Thermal Legend -->
+  <div class="bottom-dock">
+    <div class="glass-pill zoom-group" role="group" aria-label="縮放控制">
+      <button id="btn-zoom-in" type="button" class="zoom-btn" title="放大地圖">+</button>
+      <button id="btn-zoom-out" type="button" class="zoom-btn" title="縮小地圖">−</button>
+    </div>
+    <div id="quick-subareas" class="glass-pill quick-subareas" aria-label="熱門細分區及屋苑快速跳轉"></div>
+    <div class="glass-pill temp-legend" aria-label="全港實時溫差色階">
+      <span id="legend-min">20°C</span>
+      <span class="legend-bar" aria-hidden="true"></span>
+      <span id="legend-max">26°C</span>
+    </div>
+  </div>
+
+  <!-- Status Toast -->
+  <div id="status-toast" class="glass-pill status-toast" role="status" aria-live="polite" hidden>
+    <span id="status-toast-text"></span>
+  </div>
+
+  <!-- Right-Side Independent Weather Panel -->
+  <aside id="info-panel" class="glass-pill info-panel" aria-label="香港天文台分區詳細天氣資訊">
+    <div class="panel-scroll">
+      <section class="station-head">
+        <div>
+          <h2 id="panel-station-name" class="station-name">油尖旺區 · 尖沙咀</h2>
+          <div id="panel-station-area" class="station-area">九龍 · 香港天文台氣象站</div>
+        </div>
+        <div class="station-temp-wrap">
+          <div id="panel-station-temp" class="station-temp">--°</div>
+          <div id="panel-station-cond" class="station-cond">載入中...</div>
+        </div>
+      </section>
+
+      <section class="mini-metrics" aria-label="即時氣象指標">
+        <div class="mini-tile">
+          <div class="mini-label">全港濕度</div>
+          <div id="panel-humidity" class="mini-val">--%</div>
+        </div>
+        <div class="mini-tile">
+          <div class="mini-label">過去1小時雨量</div>
+          <div id="panel-rainfall" class="mini-val">0 mm</div>
+        </div>
+        <div class="mini-tile">
+          <div class="mini-label">紫外線指數</div>
+          <div id="panel-uv" class="mini-val">--</div>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="section-head">
+          <span>生效中天文台警告信號</span>
+          <button id="btn-refresh-hko" type="button" style="border:none;background:none;color:var(--accent);font-size:12px;cursor:pointer;padding:0;">重新整理</button>
+        </h3>
+        <div id="panel-warnings" class="warnings-list">
+          <span class="warn-none">載入中...</span>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="section-head">
+          <span>香港天文台九天天氣預報</span>
+          <span style="font-weight:400;color:var(--text-muted);">降雨概率</span>
+        </h3>
+        <p id="panel-situation" class="situation-text"></p>
+        <div id="panel-fnd-list" class="fnd-list"></div>
+      </section>
+    </div>
+  </aside>
+
+  <script src="./hk-geo.js"></script>
+  <script src="./hko.js"></script>
+  <script src="./hk-sandbox3d.js"></script>
+  <script src="./weather-overlay.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
